@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>同色成行</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app" data-theme="light">
+      <div class="wrap">
+        <!-- Header -->
+        <header class="topbar">
+          <div class="brand">
+            <div class="logo">
+              <span class="c1"></span><span class="c2"></span><span class="c3"></span><span class="c4"></span>
+            </div>
+            <div class="title" data-i18n="title">同色成行</div>
+          </div>
+          <button class="btn-primary" id="newGameBtn" data-i18n="neww">新局</button>
+        </header>
+
+        <!-- Stat strip -->
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-l" data-i18n="steps">步数</div>
+            <div class="stat-v c-steps" id="steps">0</div>
+          </div>
+          <div class="vdiv"></div>
+          <div class="stat">
+            <div class="stat-l" id="bestLabel">4×4 最佳</div>
+            <div class="stat-v c-best" id="best">—</div>
+          </div>
+          <div class="vdiv"></div>
+          <div class="stat">
+            <div class="stat-l" data-i18n="progress">进度</div>
+            <div class="stat-v c-prog" id="progress">0%</div>
+          </div>
+        </div>
+
+        <!-- Board -->
+        <div class="board-wrap" id="boardWrap">
+          <div class="board" id="board" aria-label="game board"></div>
+        </div>
+
+        <button class="audio-tip" id="audioTip" hidden type="button" data-i18n="tapSound">
+          点一下开启音效
+        </button>
+
+        <!-- Footer controls -->
+        <div class="controls">
+          <div class="stepper">
+            <button id="decSize" aria-label="smaller">−</button>
+            <span id="sizeLabel">4×4</span>
+            <button id="incSize" aria-label="larger">＋</button>
+          </div>
+          <select id="playerSelect"></select>
+          <button class="icon-btn" id="menuBtn" title="menu">⚙</button>
+        </div>
+
+        <!-- Collapsible panel -->
+        <div class="panel" id="panel" hidden>
+          <div class="settings">
+            <div class="settings-title" data-i18n="settings">设置</div>
+            <div class="setting-row">
+              <div class="setting-l" data-i18n="language">语言</div>
+              <div class="seg" id="langSeg"></div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-l" data-i18n="appearance">外观</div>
+              <div class="seg" id="apprSeg"></div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-l" data-i18n="sound">音效</div>
+              <div class="seg" id="soundSeg"></div>
+            </div>
+          </div>
+
+          <div class="panel-sec">
+            <div class="sec-head">
+              <span data-i18n="leaderboard">排行榜</span>
+              <span class="badge" id="lbSize">4×4</span>
+            </div>
+            <div id="leaderboard"></div>
+          </div>
+
+          <div class="panel-sec">
+            <div class="sec-title" data-i18n="addPlayer">添加玩家</div>
+            <div class="add-row">
+              <input id="newName" maxlength="16" data-i18n-ph="enterName" placeholder="输入名称" />
+              <button class="btn-add" id="addPlayerBtn" data-i18n="add">添加</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="caption" id="caption"></div>
+      </div>
+
+      <div class="confetti" id="confetti" hidden></div>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
