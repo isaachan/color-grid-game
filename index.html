@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css?v=20260627d" />
   </head>
   <body>
     <div id="app" data-theme="light">
@@ -103,8 +103,13 @@
       </div>
 
       <div class="confetti" id="confetti" hidden></div>
+      <div class="media-bin" id="mediaBin" aria-hidden="true">
+        <audio id="audioUnlock" preload="auto" playsinline webkit-playsinline src="./audio/unlock.wav?v=20260627d"></audio>
+        <audio id="audioBlip" preload="auto" playsinline webkit-playsinline src="./audio/blip.wav?v=20260627d"></audio>
+        <audio id="audioWin" preload="auto" playsinline webkit-playsinline src="./audio/win.wav?v=20260627d"></audio>
+      </div>
     </div>
 
-    <script src="./app.js"></script>
+    <script src="./app.js?v=20260627d"></script>
   </body>
 </html>

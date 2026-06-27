@@ -519,6 +519,14 @@ select {
   position: absolute;
   top: -14vh;
 }
+.media-bin {
+  position: fixed;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 
 @keyframes confetti-fall {
   0% {

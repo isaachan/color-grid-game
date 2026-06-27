@@ -49,6 +49,8 @@
   var audioCtx = null;
   var audioUnlockInFlight = null;
   var audioUnlockCleanup = null;
+  var htmlAudioUnlocked = false;
+  var lastAudioTipTapAt = 0;
   var winHandled = false;
   var lastResult = null;
 
@@ -82,8 +84,17 @@
   function isCoarsePointerDevice() {
     return !!(window.matchMedia && (window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(hover: none)").matches));
   }
+  function supportsWebAudio() {
+    return typeof window !== "undefined" && !!(window.AudioContext || window.webkitAudioContext);
+  }
+  function supportsHtmlAudio() {
+    return !!(el.audioUnlock && typeof el.audioUnlock.play === "function");
+  }
+  function supportsAnyAudio() {
+    return supportsWebAudio() || supportsHtmlAudio();
+  }
   function isAudioUnlocked() {
-    return !!audioCtx && audioCtx.state === "running";
+    return (!!audioCtx && audioCtx.state === "running") || htmlAudioUnlocked;
   }
 
   /* ---------- persistence ---------- */
@@ -179,6 +190,50 @@
       return false;
     }
   }
+  function getAudioEl(name) {
+    if (name === "win") return el.audioWin;
+    if (name === "unlock") return el.audioUnlock;
+    return el.audioBlip;
+  }
+  function prepareAudioEl(audio, volume) {
+    if (!audio) return;
+    audio.muted = false;
+    audio.defaultMuted = false;
+    audio.volume = volume == null ? 1 : volume;
+    audio.currentTime = 0;
+  }
+  function playHtmlClip(name, volume) {
+    if (!supportsHtmlAudio()) return Promise.resolve(false);
+    try {
+      var audio = getAudioEl(name);
+      if (!audio) return Promise.resolve(false);
+      prepareAudioEl(audio, volume);
+      var playResult = audio.play();
+      return Promise.resolve(playResult)
+        .then(function () {
+          htmlAudioUnlocked = true;
+          releaseAudioUnlockListeners();
+          renderAudioTip();
+          return true;
+        })
+        .catch(function () {
+          return false;
+        });
+    } catch (e) {
+      return Promise.resolve(false);
+    }
+  }
+  function unlockHtmlAudioFromBridge() {
+    if (!supportsHtmlAudio()) return;
+    playHtmlClip("unlock", 0.0001).then(function (ok) {
+      if (!ok) return;
+      try {
+        el.audioUnlock.pause();
+        el.audioUnlock.currentTime = 0;
+      } catch (e) {}
+      renderAudioTip();
+    });
+  }
   function bindAudioUnlock() {
     if (audioUnlockCleanup) return;
     var target = document;
@@ -191,46 +246,72 @@
       events.forEach(function (name) {
         target.removeEventListener(name, handler, { capture: true });
       });
+      document.removeEventListener("WeixinJSBridgeReady", unlockHtmlAudioFromBridge);
+      document.removeEventListener("YixinJSBridgeReady", unlockHtmlAudioFromBridge);
     };
+    document.addEventListener("WeixinJSBridgeReady", unlockHtmlAudioFromBridge, false);
+    document.addEventListener("YixinJSBridgeReady", unlockHtmlAudioFromBridge, false);
   }
-  function ensureAudio() {
+  function ensureAudio(opts) {
     try {
-      if (!audioCtx) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return Promise.resolve(false);
-        audioCtx = new AC();
-        if ("onstatechange" in audioCtx) audioCtx.onstatechange = renderAudioTip;
-      }
-      if (audioCtx.state === "running") {
-        primeAudio();
-        releaseAudioUnlockListeners();
-        renderAudioTip();
-        return Promise.resolve(true);
-      }
-      if (audioUnlockInFlight) return audioUnlockInFlight;
-
-      var resumeResult = typeof audioCtx.resume === "function" ? audioCtx.resume() : true;
-      audioUnlockInFlight = Promise.resolve(resumeResult)
-        .catch(function () { return false; })
-        .then(function () {
+      var shouldPreview = !!(opts && opts.preview) && state.soundOn;
+      var allowHtmlFallback = !opts || opts.allowHtmlFallback !== false;
+      if (supportsWebAudio()) {
+        if (!audioCtx) {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            audioCtx = new AC();
+            if ("onstatechange" in audioCtx) audioCtx.onstatechange = renderAudioTip;
+          }
+        }
+          if (audioCtx && audioCtx.state === "running") {
+            primeAudio();
+            if (shouldPreview) {
+            tone(660, 0, 0.24, 0.38, "sine");
+            tone(990, 0.07, 0.26, 0.3, "triangle");
+            }
+            releaseAudioUnlockListeners();
+            renderAudioTip();
+            return Promise.resolve(true);
+          }
+        if (audioCtx) {
+          if (audioUnlockInFlight) return audioUnlockInFlight;
           primeAudio();
-          var ok = !!audioCtx && audioCtx.state === "running";
-          if (ok) releaseAudioUnlockListeners();
-          renderAudioTip();
-          return ok;
-        })
-        .finally(function () {
-          audioUnlockInFlight = null;
-        });
+          var resumeResult = typeof audioCtx.resume === "function" ? audioCtx.resume() : true;
+          audioUnlockInFlight = Promise.resolve(resumeResult)
+            .catch(function () { return false; })
+            .then(function () {
+              primeAudio();
+              var ok = !!audioCtx && audioCtx.state === "running";
+              if (ok && shouldPreview) {
+                tone(660, 0, 0.24, 0.38, "sine");
+                tone(990, 0.07, 0.26, 0.3, "triangle");
+              }
+              if (ok) releaseAudioUnlockListeners();
+              renderAudioTip();
+              if (ok) return true;
+              if (!allowHtmlFallback) return false;
+              return playHtmlClip(shouldPreview ? "unlock" : "blip", shouldPreview ? 1 : 0.001);
+            })
+            .finally(function () {
+              audioUnlockInFlight = null;
+            });
 
-      return audioUnlockInFlight;
+          return audioUnlockInFlight;
+        }
+      }
+
+      if (allowHtmlFallback) return playHtmlClip(shouldPreview ? "unlock" : "blip", shouldPreview ? 1 : 0.001);
+      renderAudioTip();
+      return Promise.resolve(false);
     } catch (e) {
+      if (!opts || opts.allowHtmlFallback !== false) return playHtmlClip(shouldPreview ? "unlock" : "blip", shouldPreview ? 1 : 0.001);
       renderAudioTip();
       return Promise.resolve(false);
     }
   }
   function tone(freq, start, dur, gain, type) {
-    if (!audioCtx || audioCtx.state !== "running") return;
+    if (!audioCtx || audioCtx.state === "closed") return;
     var o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = type || "triangle"; o.frequency.value = freq;
     var t = audioCtx.currentTime + start;
@@ -240,23 +321,32 @@
     o.connect(g); g.connect(audioCtx.destination);
     o.start(t); o.stop(t + dur + 0.03);
   }
-  function playSound(fn) {
+  function playSound(webFn, htmlClip) {
     if (!state.soundOn) return;
-    Promise.resolve(ensureAudio()).then(function (ok) {
+    if (audioCtx && audioCtx.state === "running") {
+      webFn();
+      return;
+    }
+    if (htmlAudioUnlocked) {
+      playHtmlClip(htmlClip || "blip", 1);
+      return;
+    }
+    Promise.resolve(ensureAudio({ allowHtmlFallback: true })).then(function (ok) {
       if (!ok) return;
-      fn();
+      if (audioCtx && audioCtx.state === "running") webFn();
+      else if (htmlAudioUnlocked) playHtmlClip(htmlClip || "blip", 1);
     });
   }
   function blip() {
     playSound(function () {
-      tone(740, 0, 0.13, 0.16, "triangle");
-      tone(1108.7, 0.05, 0.14, 0.12, "triangle");
-    });
+      tone(740, 0, 0.15, 0.28, "sine");
+      tone(1108.7, 0.05, 0.16, 0.22, "triangle");
+    }, "blip");
   }
   function winChime() {
     playSound(function () {
-      [523.3, 659.3, 784, 1046.5].forEach(function (f, i) { tone(f, i * 0.1, 0.32, 0.16, "triangle"); });
-    });
+      [523.3, 659.3, 784, 1046.5].forEach(function (f, i) { tone(f, i * 0.1, 0.34, 0.24, i === 3 ? "sine" : "triangle"); });
+    }, "win");
   }
 
   /* ---------- theme ---------- */
@@ -558,9 +648,19 @@
 
   function renderAudioTip() {
     if (!el.audioTip) return;
-    var visible = isCoarsePointerDevice() && state.soundOn && !isAudioUnlocked();
+    var visible = supportsAnyAudio() && isCoarsePointerDevice() && state.soundOn && !isAudioUnlocked();
     el.audioTip.hidden = !visible;
     el.audioTip.setAttribute("aria-hidden", visible ? "false" : "true");
+  }
+
+  function handleAudioTipActivate(e) {
+    if (e && e.cancelable) e.preventDefault();
+    var now = Date.now();
+    if (now - lastAudioTipTapAt < 500) return;
+    lastAudioTipTapAt = now;
+    ensureAudio({ preview: true }).then(function () {
+      renderAudioTip();
+    });
   }
 
   function renderChrome() {
@@ -597,12 +697,10 @@
     });
     el.addPlayerBtn.addEventListener("click", addPlayer);
     el.newName.addEventListener("keydown", function (e) { if (e.key === "Enter") addPlayer(); });
-    el.audioTip.addEventListener("click", function () {
-      ensureAudio().then(function () {
-        renderAudioTip();
-        blip();
-      });
-    });
+    el.audioTip.addEventListener("pointerdown", handleAudioTipActivate);
+    el.audioTip.addEventListener("touchstart", handleAudioTipActivate, { passive: false });
+    el.audioTip.addEventListener("touchend", handleAudioTipActivate);
+    el.audioTip.addEventListener("click", handleAudioTipActivate);
 
     if (window.matchMedia) {
       var mm = window.matchMedia("(prefers-color-scheme: dark)");
@@ -651,6 +749,10 @@
       audioTip: document.getElementById("audioTip"),
       caption: document.getElementById("caption"),
       confetti: document.getElementById("confetti"),
+      mediaBin: document.getElementById("mediaBin"),
+      audioUnlock: document.getElementById("audioUnlock"),
+      audioBlip: document.getElementById("audioBlip"),
+      audioWin: document.getElementById("audioWin"),
     };
     load();
     bindAudioUnlock();
