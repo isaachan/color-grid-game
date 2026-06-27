@@ -22,6 +22,10 @@
       capA: "按住方块拖到相邻方块松手即可交换 · 让每行", capOr: "或", capB: "每列同色即通关",
       light: "浅色", dark: "深色", system: "系统", on: "开", off: "关", stepUnit: "步",
       tapSound: "点一下开启音效",
+      audioDebug: "音频诊断", audioTest: "测试音效",
+      audioDiagEnv: "环境", audioDiagUnlocked: "解锁", audioDiagTip: "按钮",
+      audioDiagWebAudio: "WebAudio", audioDiagHtmlAudio: "HTMLAudio", audioDiagBridge: "桥接",
+      audioDiagEvent: "最近事件", audioDiagAction: "最近动作", audioDiagPlay: "播放结果", audioDiagError: "错误",
     },
     en: {
       title: "Color Lines", neww: "New", steps: "Moves", best: "Best", progress: "Progress",
@@ -34,6 +38,10 @@
       capA: "Drag a tile onto an adjacent tile to swap · clear every row ", capOr: "or", capB: " column to win",
       light: "Light", dark: "Dark", system: "System", on: "On", off: "Off", stepUnit: "",
       tapSound: "Tap to enable sound",
+      audioDebug: "Audio Debug", audioTest: "Test Sound",
+      audioDiagEnv: "Env", audioDiagUnlocked: "Unlocked", audioDiagTip: "Tip",
+      audioDiagWebAudio: "WebAudio", audioDiagHtmlAudio: "HTMLAudio", audioDiagBridge: "Bridge",
+      audioDiagEvent: "Event", audioDiagAction: "Action", audioDiagPlay: "Play", audioDiagError: "Error",
     },
   };
 
@@ -50,9 +58,21 @@
   var audioUnlockInFlight = null;
   var audioUnlockCleanup = null;
   var htmlAudioUnlocked = false;
-  var lastAudioTipTapAt = 0;
+  var audioTipAttemptInFlight = false;
   var winHandled = false;
   var lastResult = null;
+  var audioDiag = {
+    env: "-",
+    unlocked: "no",
+    tip: "-",
+    webAudio: "unknown",
+    htmlAudio: "unknown",
+    bridge: "idle",
+    event: "init",
+    action: "idle",
+    play: "none",
+    error: "none",
+  };
 
   var el = {};
 
@@ -95,6 +115,47 @@
   }
   function isAudioUnlocked() {
     return (!!audioCtx && audioCtx.state === "running") || htmlAudioUnlocked;
+  }
+  function detectAudioEnv() {
+    var ua = navigator.userAgent || "";
+    if (/MicroMessenger/i.test(ua)) return "WeChat";
+    if (/Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|MicroMessenger/i.test(ua)) return "Safari";
+    if (/CriOS/i.test(ua)) return "Chrome iOS";
+    return "Other";
+  }
+  function preferHtmlAudioUnlock() {
+    var env = detectAudioEnv();
+    return env === "Safari" || env === "WeChat";
+  }
+  function diagText(value) {
+    if (value == null || value === "") return "-";
+    return String(value);
+  }
+  function setDiag(key, value) {
+    audioDiag[key] = value;
+    renderAudioDebug();
+  }
+  function renderAudioDebug() {
+    if (!el.diagEnv) return;
+    audioDiag.env = detectAudioEnv();
+    audioDiag.unlocked = isAudioUnlocked() ? "yes" : "no";
+    audioDiag.tip = el.audioTip && !el.audioTip.hidden ? "visible" : "hidden";
+    audioDiag.webAudio = supportsWebAudio()
+      ? (audioCtx ? audioCtx.state : "supported:not-created")
+      : "unsupported";
+    audioDiag.htmlAudio = supportsHtmlAudio()
+      ? ("unlock rs=" + el.audioUnlock.readyState + " net=" + el.audioUnlock.networkState)
+      : "unsupported";
+    el.diagEnv.textContent = diagText(audioDiag.env);
+    el.diagUnlocked.textContent = diagText(audioDiag.unlocked);
+    el.diagTip.textContent = diagText(audioDiag.tip);
+    el.diagWebAudio.textContent = diagText(audioDiag.webAudio);
+    el.diagHtmlAudio.textContent = diagText(audioDiag.htmlAudio);
+    el.diagBridge.textContent = diagText(audioDiag.bridge);
+    el.diagEvent.textContent = diagText(audioDiag.event);
+    el.diagAction.textContent = diagText(audioDiag.action);
+    el.diagPlay.textContent = diagText(audioDiag.play);
+    el.diagError.textContent = diagText(audioDiag.error);
   }
 
   /* ---------- persistence ---------- */
@@ -201,30 +262,40 @@
     audio.defaultMuted = false;
     audio.volume = volume == null ? 1 : volume;
     audio.currentTime = 0;
+    setDiag("action", "prepare " + (audio.id || "audio"));
   }
   function playHtmlClip(name, volume) {
     if (!supportsHtmlAudio()) return Promise.resolve(false);
     try {
       var audio = getAudioEl(name);
       if (!audio) return Promise.resolve(false);
+      setDiag("action", "html play " + name);
       prepareAudioEl(audio, volume);
       var playResult = audio.play();
       return Promise.resolve(playResult)
         .then(function () {
           htmlAudioUnlocked = true;
+          setDiag("play", "html ok " + name);
+          setDiag("error", "none");
           releaseAudioUnlockListeners();
           renderAudioTip();
           return true;
         })
-        .catch(function () {
+        .catch(function (err) {
+          setDiag("play", "html blocked " + name);
+          setDiag("error", err && err.name ? err.name + ": " + err.message : "html play failed");
           return false;
         });
     } catch (e) {
+      setDiag("play", "html exception " + name);
+      setDiag("error", e && e.message ? e.message : "html exception");
       return Promise.resolve(false);
     }
   }
   function unlockHtmlAudioFromBridge() {
     if (!supportsHtmlAudio()) return;
+    setDiag("bridge", "ready");
+    setDiag("event", "WeixinJSBridgeReady");
     playHtmlClip("unlock", 0.0001).then(function (ok) {
       if (!ok) return;
       try {
@@ -238,7 +309,10 @@
     if (audioUnlockCleanup) return;
     var target = document;
     var events = ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "click", "keydown"];
-    var handler = function () { ensureAudio(); };
+    var handler = function (evt) {
+      setDiag("event", "doc " + evt.type);
+      ensureAudio();
+    };
     events.forEach(function (name) {
       target.addEventListener(name, handler, { passive: true, capture: true });
     });
@@ -256,31 +330,48 @@
     try {
       var shouldPreview = !!(opts && opts.preview) && state.soundOn;
       var allowHtmlFallback = !opts || opts.allowHtmlFallback !== false;
+      setDiag("action", "ensureAudio" + (shouldPreview ? " preview" : ""));
+
+      if (allowHtmlFallback && preferHtmlAudioUnlock() && supportsHtmlAudio() && !htmlAudioUnlocked) {
+        setDiag("action", "prefer html unlock");
+        return playHtmlClip(shouldPreview ? "unlock" : "blip", shouldPreview ? 1 : 0.001);
+      }
+
       if (supportsWebAudio()) {
         if (!audioCtx) {
           var AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
             if ("onstatechange" in audioCtx) audioCtx.onstatechange = renderAudioTip;
+            setDiag("webAudio", "created:" + audioCtx.state);
           }
         }
-          if (audioCtx && audioCtx.state === "running") {
-            primeAudio();
-            if (shouldPreview) {
+        if (audioCtx && audioCtx.state === "running") {
+          primeAudio();
+          if (shouldPreview) {
             tone(660, 0, 0.24, 0.38, "sine");
             tone(990, 0.07, 0.26, 0.3, "triangle");
-            }
-            releaseAudioUnlockListeners();
-            renderAudioTip();
-            return Promise.resolve(true);
           }
+          releaseAudioUnlockListeners();
+          renderAudioTip();
+          setDiag("play", "web ok");
+          setDiag("error", "none");
+          return Promise.resolve(true);
+        }
         if (audioCtx) {
           if (audioUnlockInFlight) return audioUnlockInFlight;
           primeAudio();
+          setDiag("action", "resume webaudio");
           var resumeResult = typeof audioCtx.resume === "function" ? audioCtx.resume() : true;
-          audioUnlockInFlight = Promise.resolve(resumeResult)
+          var resumePromise = Promise.resolve(resumeResult);
+          var timeoutPromise = new Promise(function (resolve) {
+            window.setTimeout(function () {
+              resolve("timeout");
+            }, 250);
+          });
+          audioUnlockInFlight = Promise.race([resumePromise, timeoutPromise])
             .catch(function () { return false; })
-            .then(function () {
+            .then(function (resumeState) {
               primeAudio();
               var ok = !!audioCtx && audioCtx.state === "running";
               if (ok && shouldPreview) {
@@ -289,7 +380,12 @@
               }
               if (ok) releaseAudioUnlockListeners();
               renderAudioTip();
-              if (ok) return true;
+              if (ok) {
+                setDiag("play", "web resume ok");
+                setDiag("error", "none");
+                return true;
+              }
+              setDiag("play", resumeState === "timeout" ? "web resume timeout" : "web resume blocked");
               if (!allowHtmlFallback) return false;
               return playHtmlClip(shouldPreview ? "unlock" : "blip", shouldPreview ? 1 : 0.001);
             })
@@ -305,6 +401,7 @@
       renderAudioTip();
       return Promise.resolve(false);
     } catch (e) {
+      setDiag("error", e && e.message ? e.message : "ensureAudio exception");
       if (!opts || opts.allowHtmlFallback !== false) return playHtmlClip(shouldPreview ? "unlock" : "blip", shouldPreview ? 1 : 0.001);
       renderAudioTip();
       return Promise.resolve(false);
@@ -651,15 +748,18 @@
     var visible = supportsAnyAudio() && isCoarsePointerDevice() && state.soundOn && !isAudioUnlocked();
     el.audioTip.hidden = !visible;
     el.audioTip.setAttribute("aria-hidden", visible ? "false" : "true");
+    renderAudioDebug();
   }
 
   function handleAudioTipActivate(e) {
     if (e && e.cancelable) e.preventDefault();
-    var now = Date.now();
-    if (now - lastAudioTipTapAt < 500) return;
-    lastAudioTipTapAt = now;
+    setDiag("event", "tip " + (e && e.type ? e.type : "unknown"));
+    if (audioTipAttemptInFlight || isAudioUnlocked()) return;
+    audioTipAttemptInFlight = true;
     ensureAudio({ preview: true }).then(function () {
       renderAudioTip();
+    }).finally(function () {
+      audioTipAttemptInFlight = false;
     });
   }
 
@@ -671,6 +771,7 @@
     renderLeaderboard();
     renderSettings();
     updateStats();
+    renderAudioDebug();
   }
 
   function escapeHtml(v) {
@@ -697,10 +798,15 @@
     });
     el.addPlayerBtn.addEventListener("click", addPlayer);
     el.newName.addEventListener("keydown", function (e) { if (e.key === "Enter") addPlayer(); });
-    el.audioTip.addEventListener("pointerdown", handleAudioTipActivate);
-    el.audioTip.addEventListener("touchstart", handleAudioTipActivate, { passive: false });
     el.audioTip.addEventListener("touchend", handleAudioTipActivate);
+    el.audioTip.addEventListener("pointerup", handleAudioTipActivate);
     el.audioTip.addEventListener("click", handleAudioTipActivate);
+    el.audioTestBtn.addEventListener("click", function () {
+      setDiag("event", "debug test click");
+      ensureAudio({ preview: true }).then(function (ok) {
+        if (!ok) setDiag("play", "test failed");
+      });
+    });
 
     if (window.matchMedia) {
       var mm = window.matchMedia("(prefers-color-scheme: dark)");
@@ -747,14 +853,27 @@
       apprSeg: document.getElementById("apprSeg"),
       soundSeg: document.getElementById("soundSeg"),
       audioTip: document.getElementById("audioTip"),
+      audioDebug: document.getElementById("audioDebug"),
+      audioTestBtn: document.getElementById("audioTestBtn"),
       caption: document.getElementById("caption"),
       confetti: document.getElementById("confetti"),
       mediaBin: document.getElementById("mediaBin"),
       audioUnlock: document.getElementById("audioUnlock"),
       audioBlip: document.getElementById("audioBlip"),
       audioWin: document.getElementById("audioWin"),
+      diagEnv: document.getElementById("diagEnv"),
+      diagUnlocked: document.getElementById("diagUnlocked"),
+      diagTip: document.getElementById("diagTip"),
+      diagWebAudio: document.getElementById("diagWebAudio"),
+      diagHtmlAudio: document.getElementById("diagHtmlAudio"),
+      diagBridge: document.getElementById("diagBridge"),
+      diagEvent: document.getElementById("diagEvent"),
+      diagAction: document.getElementById("diagAction"),
+      diagPlay: document.getElementById("diagPlay"),
+      diagError: document.getElementById("diagError"),
     };
     load();
+    setDiag("env", detectAudioEnv());
     bindAudioUnlock();
     applyTheme();
     bind();
@@ -763,6 +882,20 @@
     measure();
     updateStats();
     renderAudioTip();
+    [el.audioUnlock, el.audioBlip, el.audioWin].forEach(function (audio) {
+      if (!audio) return;
+      audio.addEventListener("canplay", function () {
+        setDiag("htmlAudio", audio.id + " canplay rs=" + audio.readyState);
+      });
+      audio.addEventListener("play", function () {
+        setDiag("play", audio.id + " play");
+      });
+      audio.addEventListener("error", function () {
+        var mediaError = audio.error;
+        setDiag("error", audio.id + " error " + (mediaError ? mediaError.code : "unknown"));
+      });
+    });
+    renderAudioDebug();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
