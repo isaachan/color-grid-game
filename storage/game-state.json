@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "updatedAt": "2026-06-28T00:15:11.425Z",
+  "state": {
+    "users": [],
+    "activeUserId": null,
+    "boardSize": 4,
+    "lang": "cn",
+    "appearance": "system",
+    "soundOn": true
+  }
+}

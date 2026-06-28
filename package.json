@@ -1,0 +1,9 @@
+{
+  "name": "color-grid-game",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Same-color lines puzzle with file-based local storage.",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
