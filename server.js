@@ -7,7 +7,11 @@ const { URL } = require("url");
 const ROOT = __dirname;
 const STORAGE_DIR = path.join(ROOT, "storage");
 const STORAGE_FILE = path.join(STORAGE_DIR, "game-state.json");
+const LOCK_FILE = path.join(STORAGE_DIR, "game-state.lock");
 const PORT = Number(process.env.PORT || 4184);
+const LOCK_RETRY_MS = 25;
+const LOCK_TIMEOUT_MS = 5000;
+const STALE_LOCK_MS = 30000;
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -74,31 +78,85 @@ function sanitizeState(payload) {
 
 async function ensureStorageFile() {
   await fsp.mkdir(STORAGE_DIR, { recursive: true });
-  try {
-    await fsp.access(STORAGE_FILE, fs.constants.F_OK);
-  } catch {
-    await writeStateFile(defaultState());
+  await withFileLock(async () => {
+    try {
+      await fsp.access(STORAGE_FILE, fs.constants.F_OK);
+    } catch {
+      await writeStateFileUnlocked(defaultState());
+    }
+  });
+}
+
+async function acquireFileLock() {
+  await fsp.mkdir(STORAGE_DIR, { recursive: true });
+  const startedAt = Date.now();
+
+  while (true) {
+    try {
+      return await fsp.open(LOCK_FILE, "wx");
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+
+      try {
+        const stat = await fsp.stat(LOCK_FILE);
+        if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
+          await fsp.unlink(LOCK_FILE).catch(() => {});
+          continue;
+        }
+      } catch {}
+
+      if (Date.now() - startedAt >= LOCK_TIMEOUT_MS) {
+        throw new Error("Timed out waiting for storage lock");
+      }
+      await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+    }
   }
 }
 
-async function readStateFile() {
-  await ensureStorageFile();
+async function releaseFileLock(handle) {
+  try {
+    await handle.close();
+  } finally {
+    await fsp.unlink(LOCK_FILE).catch(() => {});
+  }
+}
+
+async function withFileLock(task) {
+  const handle = await acquireFileLock();
+  try {
+    return await task();
+  } finally {
+    await releaseFileLock(handle);
+  }
+}
+
+async function readStateFileUnlocked() {
   try {
     const raw = await fsp.readFile(STORAGE_FILE, "utf8");
     return sanitizeState(JSON.parse(raw));
   } catch {
     const fallback = defaultState();
-    await writeStateFile(fallback);
+    await writeStateFileUnlocked(fallback);
     return fallback;
   }
 }
 
-async function writeStateFile(payload) {
+async function readStateFile() {
+  await ensureStorageFile();
+  return withFileLock(readStateFileUnlocked);
+}
+
+async function writeStateFileUnlocked(payload) {
   const normalized = sanitizeState(payload);
   const tempFile = `${STORAGE_FILE}.tmp`;
   await fsp.writeFile(tempFile, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
   await fsp.rename(tempFile, STORAGE_FILE);
   return normalized;
+}
+
+async function writeStateFile(payload) {
+  await ensureStorageFile();
+  return withFileLock(() => writeStateFileUnlocked(payload));
 }
 
 function sendJson(res, statusCode, payload) {

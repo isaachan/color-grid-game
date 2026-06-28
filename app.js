@@ -5,7 +5,6 @@
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "color-grid-game-v2";
   var API_STATE_URL = "/api/state";
 
   var PALETTE = ["#FF4D5E", "#FF9E2C", "#FFD23F", "#3FBF5F", "#19B6C9", "#3E7BFA", "#9B5BFF", "#FF5FA8"];
@@ -146,36 +145,14 @@
       state.soundOn = s.soundOn === false ? false : true;
     } catch (e) {}
   }
-  function loadFromLocalCache() {
-    try {
-      applyPersistedState(JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"));
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-  function saveToLocalCache() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshotState()));
-    } catch (e) {}
-  }
   async function load() {
-    if (window.location.protocol === "file:") {
-      loadFromLocalCache();
-      return;
-    }
-
     try {
       var response = await fetch(API_STATE_URL, { cache: "no-store" });
       if (!response.ok) throw new Error("Failed to load state");
       applyPersistedState(await response.json());
-      saveToLocalCache();
-    } catch (error) {
-      loadFromLocalCache();
-    }
+    } catch (error) {}
   }
   function flushSave() {
-    saveToLocalCache();
     if (window.location.protocol === "file:") return Promise.resolve();
     if (persistInFlight) {
       persistQueued = true;
@@ -199,7 +176,6 @@
     return persistInFlight;
   }
   function save(options) {
-    saveToLocalCache();
     if (options && options.immediate) {
       if (persistTimer) {
         clearTimeout(persistTimer);
