@@ -56,6 +56,7 @@
   var persistTimer = null;
   var persistInFlight = null;
   var persistQueued = false;
+  var panelOpen = false;
 
   var el = {};
 
@@ -749,10 +750,28 @@
     renderLeaderboard();
     renderSettings();
     updateStats();
+    syncPanelState();
   }
 
   function escapeHtml(v) {
     return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function syncPanelState() {
+    if (!el.panel || !el.menuBtn) return;
+    el.panel.hidden = false;
+    el.panel.classList.toggle("is-open", panelOpen);
+    el.panel.setAttribute("aria-hidden", panelOpen ? "false" : "true");
+    el.menuBtn.setAttribute("aria-expanded", panelOpen ? "true" : "false");
+  }
+
+  function setPanelOpen(nextOpen) {
+    panelOpen = !!nextOpen;
+    syncPanelState();
+  }
+
+  function togglePanel() {
+    setPanelOpen(!panelOpen);
   }
 
   /* ---------- events ---------- */
@@ -770,11 +789,16 @@
     el.newGameBtn.addEventListener("click", newGame);
     el.decSize.addEventListener("click", function () { changeSize(state.boardSize - 1); });
     el.incSize.addEventListener("click", function () { changeSize(state.boardSize + 1); });
-    el.menuBtn.addEventListener("click", function () { el.panel.hidden = !el.panel.hidden; });
+    el.menuBtn.addEventListener("click", togglePanel);
 
     el.playerSelect.addEventListener("change", function (e) {
       var v = e.target.value;
-      if (v === "__add__") { el.panel.hidden = false; el.newName.focus(); renderPlayers(); return; }
+      if (v === "__add__") {
+        setPanelOpen(true);
+        el.newName.focus();
+        renderPlayers();
+        return;
+      }
       state.activeUserId = v || null; save(); renderPlayers(); updateStats(); renderLeaderboard();
     });
     el.addPlayerBtn.addEventListener("click", addPlayer);
@@ -782,6 +806,9 @@
     el.audioTip.addEventListener("touchend", handleAudioTipActivate);
     el.audioTip.addEventListener("pointerup", handleAudioTipActivate);
     el.audioTip.addEventListener("click", handleAudioTipActivate);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && panelOpen) setPanelOpen(false);
+    });
 
     if (window.matchMedia) {
       var mm = window.matchMedia("(prefers-color-scheme: dark)");
@@ -844,6 +871,7 @@
     measure();
     updateStats();
     renderAudioTip();
+    setPanelOpen(false);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { init(); });
